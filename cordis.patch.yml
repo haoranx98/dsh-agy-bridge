@@ -3,3 +3,4 @@
       name: dsh-agy-bridge
       config:
         agyBin: ""
+        codexBin: ""

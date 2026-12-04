@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { accessSync, constants } from 'node:fs'
+import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -31,6 +31,51 @@ export function resolveAgyBin(configured) {
     if (isExecutable(candidate)) return candidate
   }
   return null
+}
+
+function extractUserRequestText(raw) {
+  if (typeof raw !== 'string') return ''
+  const match = raw.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i)
+  return (match ? match[1] : raw).trim()
+}
+
+export function parseAgyTranscriptJsonl(jsonlText, limit = 6) {
+  const messages = []
+  for (const line of String(jsonlText || '').split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    let row
+    try { row = JSON.parse(trimmed) } catch { continue }
+    if (row.type === 'USER_INPUT' && typeof row.content === 'string') {
+      const text = extractUserRequestText(row.content)
+      if (text) {
+        messages.push({ role: 'user', text, at: row.created_at || '' })
+      }
+    } else if (row.type === 'PLANNER_RESPONSE' && typeof row.content === 'string' && row.content.trim()) {
+      messages.push({ role: 'assistant', text: row.content.trim(), at: row.created_at || '' })
+    }
+  }
+  const maxItems = Math.max(1, Number(limit) || 6) * 2
+  return messages.slice(-maxItems)
+}
+
+export function readAgySessionHistory(sessionId, limit = 6, baseDirs) {
+  if (!sessionId || typeof sessionId !== 'string') return []
+  const roots = Array.isArray(baseDirs) && baseDirs.length ? baseDirs : [
+    join(homedir(), '.gemini', 'antigravity-cli', 'brain'),
+    join(homedir(), '.gemini', 'antigravity', 'brain'),
+  ]
+  for (const root of roots) {
+    const p = join(root, sessionId, '.system_generated', 'logs', 'transcript.jsonl')
+    if (existsSync(p)) {
+      try {
+        return parseAgyTranscriptJsonl(readFileSync(p, 'utf8'), limit)
+      } catch {
+        return []
+      }
+    }
+  }
+  return []
 }
 
 function flattenConfigOptions(configOptions, id) {
@@ -81,13 +126,14 @@ function isInteractionQuestion(params) {
 export class AgyAcpClient {
   constructor(opts = {}) {
     this.configuredBin = opts.agyBin || ''
+    this.spawnArgs = Array.isArray(opts.spawnArgs) ? opts.spawnArgs : ['acp', '--stdio']
     this.log = typeof opts.log === 'function' ? opts.log : () => {}
     this.proc = null
     this.rl = null
     this.readyPromise = null
     this.nextId = 1
     this.pending = new Map()
-    this.activeTurns = new Map() // agySessionId -> active turn
+    this.activeTurns = new Map()
     this.loadedSessions = new Set()
     this.cachedModels = []
     this.disposed = false
@@ -111,10 +157,10 @@ export class AgyAcpClient {
 
     const bin = this.binPath
     if (!bin) {
-      throw new Error('未找到本机 agy 可执行文件（已检查配置路径、~/.local/bin/agy 及系统 PATH）。')
+      throw new Error('未找到本机 agy 可执行文件（已检查配置路径、PATH 及 ~/.local/bin/agy）。')
     }
 
-    const proc = spawn(bin, ['acp', '--stdio'], {
+    const proc = spawn(bin, this.spawnArgs, {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env },
     })
@@ -157,7 +203,7 @@ export class AgyAcpClient {
     this.readyPromise = this.request('initialize', {
       protocolVersion: 1,
       clientCapabilities: {},
-      clientInfo: { name: 'dsh-agy-bridge', version: '0.1.0' },
+      clientInfo: { name: 'dsh-agy-bridge', version: '0.2.0' },
     }, 30_000)
 
     return this.readyPromise
@@ -196,7 +242,6 @@ export class AgyAcpClient {
   }
 
   #handleMessage(msg) {
-    // 1. Response to our request
     if (msg.id !== undefined && msg.method === undefined) {
       const entry = this.pending.get(msg.id)
       if (!entry) return
@@ -211,13 +256,11 @@ export class AgyAcpClient {
       return
     }
 
-    // 2. Server-initiated request (`session/request_permission`)
     if (msg.id !== undefined && typeof msg.method === 'string') {
       void this.#handleServerRequest(msg)
       return
     }
 
-    // 3. Server notification (`session/update`)
     if (typeof msg.method === 'string') {
       this.#handleNotification(msg.method, msg.params || {})
     }
@@ -331,6 +374,10 @@ export class AgyAcpClient {
     }))
   }
 
+  readHistory(sessionId, limit = 6) {
+    return readAgySessionHistory(sessionId, limit)
+  }
+
   async listModels() {
     if (this.cachedModels.length) return this.cachedModels
     try {
@@ -356,9 +403,7 @@ export class AgyAcpClient {
         }
       }
     } catch {}
-    return [
-      { id: 'default', name: 'Antigravity 默认模型' },
-    ]
+    return [{ id: 'default', name: 'Antigravity 默认模型' }]
   }
 
   async ensureSession({ agySessionId, cwd, forceNew = false } = {}) {
@@ -464,7 +509,6 @@ export class AgyAcpClient {
     }
 
     try {
-      // No short timeout on prompt: approval waits in Feishu can take minutes.
       const res = await this.request('session/prompt', {
         sessionId: agySessionId,
         prompt: [{ type: 'text', text: prompt }],

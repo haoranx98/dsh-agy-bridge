@@ -1,16 +1,18 @@
 {
   "name": "dsh-agy-bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "author": "Haoran Xu <haoranx98@gmail.com>",
-  "description": "Zero-dependency DeepSeek Harness (DSH) plugin bridging local Antigravity CLI (agy acp) with persistent session attach/resume, native DSH approval/question cards, and IM (Feishu/etc.) bidirectional control.",
+  "description": "Zero-dependency unified DeepSeek Harness (DSH) plugin for taking over local Antigravity (agy acp) and ChatGPT App / Codex (codex app-server) sessions with history inspection, native DSH approval/question cards, and IM (Feishu/etc.) bidirectional control.",
   "keywords": [
     "dsh",
     "deepseek-harness",
     "dsh-plugin",
     "antigravity",
     "agy",
+    "codex",
+    "chatgpt",
     "acp",
     "agent-client-protocol",
     "feishu",
@@ -27,12 +29,17 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "scripts": {
+    "check": "node --check bindings.js && node --check agy-client.js && node --check codex-client.js && node --check index.js",
+    "test": "node --test test/*.test.mjs"
+  },
   "exports": {
     ".": "./index.js"
   },
   "files": [
     "index.js",
     "agy-client.js",
+    "codex-client.js",
     "bindings.js",
     "cordis.patch.yml",
     "README.md",

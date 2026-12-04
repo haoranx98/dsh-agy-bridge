@@ -1,43 +1,42 @@
 # dsh-agy-bridge
 
-零外部依赖的 **DeepSeek Harness (DSH) × Antigravity CLI (`agy acp`)** 双向桥接插件。
+[![CI](https://github.com/haoranx98/dsh-agy-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/haoranx98/dsh-agy-bridge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-通过官方 `agy acp --stdio` JSON-RPC 2.0 协议，把本机已登录的 Google Antigravity (`agy`) 接入 DSH，支持**列出/接入/持久持有已有 AGY 会话**，并将 AGY 的**权限审批与交互式提问**原生接入 DSH 审批总线（配合 `@xmanrui/dsh-im` 等 IM 插件即可在飞书/微信/Telegram 手机端实时审批与双向控制）。
+零外部依赖的 **DeepSeek Harness (DSH) 统一本地 Agent 会话接管插件** —— 同时支持接管本机 **Antigravity (`agy acp`)** 与 **ChatGPT App / Codex (`codex app-server`)** 的**已有会话**，支持查看历史记录、持久绑定续聊，并将权限审批与交互式提问原生桥接到 DSH（配合 `@xmanrui/dsh-im` 即可在飞书/微信/Telegram 手机端双向控制与远程审批）。
 
-> A zero-dependency DeepSeek Harness (DSH) plugin that bridges the official local Antigravity CLI (`agy acp --stdio`) into DSH — with persistent session listing/attaching/resuming and native DSH approval & question cards for bidirectional IM (Feishu, etc.) control.
-
----
-
-## 核心特性 / Features
-
-- **零外部 npm 依赖**：纯 Node.js ESM（仅使用内置模块），通过鸭子类型对接 DSH `llm` / `commands` / `tools` / `approval` / `userQuestions` 服务，不绑定特定 DSH alpha 小版本号。
-- **持久持有与断点续接**：DSH 会话 ↔ AGY `sessionId` 映射原子持久化于 `~/.dsh/agy-bridge/bindings.json`（`0600` 权限）；空闲或重启后自动通过 `session/resume`（回退 `session/load`）无感续接同一 AGY 会话。
-- **原生审批与问答双向回传**：`agy acp` 发起的 `session/request_permission` 会自动区分**工具权限审批**与**交互式选择题**，分别桥接到 DSH 原生 `ctx.approval.request()` 和 `userQuestions.ask()`。配合 `@xmanrui/dsh-im` 即可在飞书等 IM 端直接弹出交互卡片，点击批准/拒绝或选择选项即可回传给本机 `agy`。
-- **三套无缝入口**：
-  1. **斜杠命令 `/agy`**（飞书与 DSH Web 均可直接执行）
-  2. **原生工具**（`agy_list_sessions` / `agy_attach_session` / `agy_send_turn`，即使当前对话停留在其他模型也能直接指挥 AGY）
-  3. **原生模型 Provider `agy-bridge`**（将对话切到 `agy-bridge` 下的模型后，每条普通消息直接发往当前持有的 AGY 会话）
+> A zero-dependency unified DeepSeek Harness (DSH) plugin for taking over existing local **Antigravity (`agy acp`)** and **ChatGPT App / Codex (`codex app-server`)** sessions — with history inspection, persistent session attach/resume, and native DSH approval & question cards for bidirectional IM (Feishu, etc.) control.
 
 ---
 
-## 前置要求 / Prerequisites
+## 核心差异与特性 / Why This Plugin?
 
-- Node.js `>= 20`
-- DeepSeek Harness (`dsh`)
-- 已安装并完成登录的官方 Antigravity CLI（`agy`，支持 `agy acp --stdio`）
+大多数 DSH 模型插件只把外部 CLI 当作“纯模型 Provider”使用，每次只能从头开新会话。本插件专为**「在手机 IM / DSH 里直接列出、查看历史并接管电脑上已有的本地 Agent 会话」**设计：
+
+- **双后端统一接管**：一个插件同时支持 **Antigravity (`agy acp --stdio`)** 与 **ChatGPT App / Codex (`codex app-server --stdio`)**。
+- **列出 + 查历史 + 按 ID 接入**：
+  - `/agy list` / `/agy history [轮数]` / `/agy attach <序号或ID>`
+  - `/codex list` / `/codex history [轮数]` / `/codex attach <序号或ID>`
+- **Provider 模式 + 工具模式双轨并行**：
+  - 切到 `agy-bridge` 或 `codex-bridge` 模型后，每条普通消息直接续接已绑定的本地会话；
+  - 即使当前会话停留在 DeepSeek 或其他模型上，也能通过 8 个原生工具按需指挥 AGY 或 Codex。
+- **原生审批与问答双向回传**：
+  - AGY 的 `session/request_permission`（工具权限 + `interaction_*` 选择题）和 Codex 的 `item/commandExecution/requestApproval` / `item/fileChange/requestApproval` / `item/tool/requestUserInput` 全部桥接到 DSH 原生 `ctx.approval.request()` 与 `userQuestions.ask()`；
+  - 配合 `@xmanrui/dsh-im` 在飞书等 IM 端自动弹出交互卡片，点击批准/拒绝或选择选项即刻回传本机进程。
+- **零外部 npm 依赖 & 不锁 DSH 小版本**：纯 Node.js ESM 内置模块实现，自带 `node:test` 自动化测试与 GitHub Actions CI。
 
 ---
 
 ## 安装 / Installation
 
-### 方式一：本地链接安装（推荐）
+### 本地链接安装（推荐）
 
 ```bash
 git clone https://github.com/haoranx98/dsh-agy-bridge.git
 dsh plugin --profile web add "link:$(pwd)/dsh-agy-bridge"
 ```
 
-### 方式二：直接从 Git 安装
+### 直接从 Git 安装
 
 ```bash
 dsh plugin --profile web add "git+https://github.com/haoranx98/dsh-agy-bridge.git"
@@ -53,55 +52,48 @@ dsh plugin --profile web add "git+https://github.com/haoranx98/dsh-agy-bridge.gi
 
 | 命令 | 说明 |
 | :--- | :--- |
-| `/agy list [关键词]` | 列出（或按关键词搜索）本机已有的 Antigravity 会话 |
-| `/agy attach <序号或ID>` | 将当前 DSH / 飞书会话绑定并接入指定 AGY 会话 |
-| `/agy new` | 为当前 DSH / 飞书会话新建并绑定一个全新的 AGY 会话 |
-| `/agy status` | 查看 `agy` 路径、ACP 进程状态及当前持有的 AGY 会话 |
-| `/agy detach` | 解除当前会话绑定 |
+| `/agy list [关键词]` / `/codex list [关键词]` | 列出或搜索本机已有的 AGY / Codex 会话 |
+| `/agy attach <序号或ID>` / `/codex attach <序号或ID>` | 将当前 DSH / 飞书会话绑定并接管指定会话 |
+| `/agy history [轮数]` / `/codex history [轮数]` | 查看当前已接入（或指定 ID）会话的最近对话记录 |
+| `/agy new` / `/codex new` | 为当前会话新建并绑定一个全新的 AGY / Codex 会话 |
+| `/agy status` / `/codex status` | 查看二进制路径、后台进程状态与当前绑定信息 |
+| `/agy detach` / `/codex detach` | 解除当前会话绑定 |
 
-### 2. 配合飞书（`@xmanrui/dsh-im`）实现手机端双向控制
+### 2. 原生工具（任意模型下均可调用）
 
-1. 在飞书私聊发送 `/agy list` 查看本机已有 AGY 会话，发 `/agy attach 1` 接入（或发 `/agy new` 新建）；
-2. 发 `/model`（或 `/menu`）切换到 **`agy-bridge`** 提供的 Antigravity 模型；
-3. 发 `/permission` 设为「工作区内修改」或「自动审查」；
-4. 之后你在飞书发出的每一条消息都在该持久 AGY 会话中继续工作；当 AGY 需要执行命令、修改文件或向你提问时，飞书会自动弹出审批卡片/问答卡片，点击按钮或回复 `批准`/`拒绝` 即可完成远程反馈。
+- **Antigravity**：`agy_list_sessions`、`agy_attach_session`、`agy_read_history`、`agy_send_turn`
+- **ChatGPT / Codex**：`codex_list_threads`、`codex_attach_thread`、`codex_read_history`、`codex_send_turn`
 
-### 3. 在其他模型中按需调用工具
+### 3. 配合飞书（`@xmanrui/dsh-im`）远程接管与审批
 
-即使当前会话使用的是 DeepSeek 或其他模型，也可以直接用自然语言让助手调用以下工具：
-
-- `agy_list_sessions`：列出/搜索本机 AGY 会话
-- `agy_attach_session`：将当前会话接入指定 AGY 会话（或传入 `"new"` 新建）
-- `agy_send_turn`：向当前持有的（或指定的）AGY 会话下发任务，审批请求同样走 DSH 原生审批链路
+1. 飞书私聊发 `/agy list` 或 `/codex list` 查看电脑上已有的会话；
+2. 发 `/agy history 1`（或 `/codex history 1`）确认上下文，再发 `/agy attach 1`（或 `/codex attach 1`）接管；
+3. 发 `/model` 切到 `agy-bridge` 或 `codex-bridge` 模型，发 `/permission` 设为「工作区内修改」或「自动审查」；
+4. 后续在手机飞书发的每条消息都会在原会话持续执行，涉及命令或改文件时飞书自动弹出审批卡片。
 
 ---
 
 ## 配置 / Configuration
 
-插件默认自动探测 `PATH`、`~/.local/bin/agy`、`/opt/homebrew/bin/agy` 和 `/usr/local/bin/agy`。如需显式指定二进制路径，可在 Profile 的 `cordis.patch.yml` 中覆盖：
+插件默认自动探测 `PATH` 及常见安装路径（`~/.local/bin/agy`、`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`、`/opt/homebrew/bin/*`）。如需显式覆盖，可在 Profile 的 `cordis.patch.yml` 中配置：
 
 ```yaml
 - id: agy-bridge
   name: dsh-agy-bridge
   config:
     agyBin: "/path/to/agy"
+    codexBin: "/path/to/codex"
 ```
 
-或设置环境变量 `DSH_AGY_BIN=/path/to/agy`。
+也支持环境变量 `DSH_AGY_BIN` 和 `DSH_CODEX_BIN`。
 
 ---
 
-## 架构概览 / Architecture
+## 开发与测试 / Development & Testing
 
-```text
-Feishu / IM (@xmanrui/dsh-im)  <──>  DeepSeek Harness (Session + Approval + Questions)
-                                             │
-                                       dsh-agy-bridge
-                                    (index.js / bindings.js)
-                                             │  JSON-RPC 2.0 over stdio
-                                      agy-client.js
-                                             ▼
-                                   local `agy acp --stdio`
+```bash
+npm run check
+npm test
 ```
 
 ---
