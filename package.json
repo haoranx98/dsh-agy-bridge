@@ -1,0 +1,46 @@
+{
+  "name": "dsh-agy-bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "author": "Haoran Xu <haoranx98@gmail.com>",
+  "description": "Zero-dependency DeepSeek Harness (DSH) plugin bridging local Antigravity CLI (agy acp) with persistent session attach/resume, native DSH approval/question cards, and IM (Feishu/etc.) bidirectional control.",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "antigravity",
+    "agy",
+    "acp",
+    "agent-client-protocol",
+    "feishu",
+    "dsh-im"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haoranx98/dsh-agy-bridge.git"
+  },
+  "homepage": "https://github.com/haoranx98/dsh-agy-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/haoranx98/dsh-agy-bridge/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "agy-client.js",
+    "bindings.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

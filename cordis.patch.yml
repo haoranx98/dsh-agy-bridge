@@ -1,0 +1,5 @@
+- insert:
+    - id: agy-bridge
+      name: dsh-agy-bridge
+      config:
+        agyBin: ""
